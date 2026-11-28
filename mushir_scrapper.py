@@ -1,6 +1,7 @@
 import csv
 import json
 import re
+import shutil
 import time
 import unicodedata
 import urllib.request
@@ -39,7 +40,7 @@ def find_rate(text, keywords):
         if match:
             try:
                 val = float(match.group(1).replace(",", "."))
-                if 3.0 <= val <= 25.0:
+                if 3.0 <= val <= 18.0:
                     return val
             except ValueError:
                 pass
@@ -60,7 +61,6 @@ def extract_rates(raw_text):
 
     # 1. USD Cash
     cash = None
-    # Format explicite avec égal : الدولار=10.92 ou دولار =10.24
     m_cash = re.search(r"(?:^|[^\w])(?:الدولار|دولار)\s*(?:طرابلس)?\s*[:=]\s*(\d{1,2}[.:]\d{2,3})", text)
     if m_cash:
         try:
@@ -128,15 +128,19 @@ def fetch_messages_page(channel, before_id=None):
     with urllib.request.urlopen(req, timeout=15) as resp:
         return resp.read().decode("utf-8")
 
-def scrape_channel(channel):
-    print(f"\n--- Scraping de @{channel} ---")
+def scrape_channel(channel, existing_seen=None):
+    if existing_seen is None:
+        existing_seen = set()
+
+    print(f"\n--- Vérification de @{channel} ---")
     extracted = []
-    raw_messages = []
     seen_ids = set()
     before_id = None
     stop = False
+    page_count = 0
 
-    while not stop:
+    while not stop and page_count < 10:
+        page_count += 1
         try:
             html = fetch_messages_page(channel, before_id)
         except Exception as e:
@@ -160,6 +164,11 @@ def scrape_channel(channel):
             seen_ids.add(msg_id)
             current_page_ids.append(msg_id)
 
+            # Si ce message est déjà dans notre base, on s'arrête (incrémental)
+            if (channel, msg_id) in existing_seen:
+                stop = True
+                break
+
             time_tag = div.find("time", class_="time")
             if not time_tag or not time_tag.get("datetime"):
                 continue
@@ -175,14 +184,6 @@ def scrape_channel(channel):
             text_div = div.find("div", class_="tgme_widget_message_text")
             text = text_div.get_text(separator=" ") if text_div else ""
             post_url = f"https://t.me/{channel}/{msg_id}"
-
-            raw_messages.append({
-                "channel": channel,
-                "message_id": msg_id,
-                "date": msg_dt.isoformat(),
-                "text": text,
-                "url": post_url
-            })
 
             rates = extract_rates(text)
             if any(v is not None for v in rates.values()):
@@ -202,31 +203,43 @@ def scrape_channel(channel):
             break
 
         before_id = min(current_page_ids)
-        print(f"@{channel} : {len(seen_ids)} messages inspectés | {len(extracted)} cours extraits...")
-        time.sleep(1.5)
+        print(f"@{channel} : {len(seen_ids)} messages inspectés...")
+        time.sleep(1.0)
 
-    return extracted, raw_messages
+    print(f"@{channel} : {len(extracted)} nouveaux cours extraits.")
+    return extracted
 
 def main():
-    print(f"Scraping multi-canaux : {', '.join(['@' + c for c in CHANNELS])}")
-    print(f"Période : {START_DATE} -> {END_DATE}")
-
-    all_extracted = []
-    all_raw = []
-
-    for ch in CHANNELS:
-        ch_extracted, ch_raw = scrape_channel(ch)
-        all_extracted.extend(ch_extracted)
-        all_raw.extend(ch_raw)
-
-    if not all_extracted:
-        print("⚠️ Aucun cours récupéré.")
-        return
-
-    # Tri chronologique global
-    all_extracted.sort(key=lambda r: (r["date"], r["time_utc"]))
+    print(f"Scraping incrémental : {', '.join(['@' + c for c in CHANNELS])}")
 
     csv_path = OUTPUT_DIR / "cours_dollar_mushir.csv"
+    all_records = []
+    existing_seen = set()
+
+    if csv_path.exists():
+        with open(csv_path, encoding="utf-8-sig") as f:
+            reader = csv.DictReader(f)
+            for r in reader:
+                all_records.append(r)
+                try:
+                    existing_seen.add((r.get("channel", "suqalmushir"), int(r["message_id"])))
+                except Exception:
+                    pass
+        print(f"Base existante chargée : {len(all_records)} cours en mémoire.")
+
+    new_count = 0
+    for ch in CHANNELS:
+        new_ch = scrape_channel(ch, existing_seen)
+        for item in new_ch:
+            all_records.append(item)
+            existing_seen.add((item["channel"], item["message_id"]))
+            new_count += 1
+
+    print(f"\nNouveaux cours ajoutés : {new_count}")
+
+    # Tri chronologique global
+    all_records.sort(key=lambda r: (r["date"], r["time_utc"]))
+
     columns = [
         "date", "time_utc", "channel", "message_id", "usd_cash",
         "usd_cheque", "turkey_transfer", "source_url", "original_text"
@@ -234,29 +247,21 @@ def main():
     with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=columns)
         writer.writeheader()
-        writer.writerows(all_extracted)
+        writer.writerows(all_records)
 
-    json_path = OUTPUT_DIR / "messages_bruts.json"
-    with open(json_path, "w", encoding="utf-8") as f:
-        json.dump(all_raw, f, ensure_ascii=False, indent=2)
+    print(f"Total en base : {len(all_records)} cours | {all_records[0]['date']} -> {all_records[-1]['date']}")
 
-    print(f"\n========== TERMINÉ ==========")
-    print(f"Total cours extraits : {len(all_extracted)}")
-    print(f"Dates couvertes : {all_extracted[0]['date']} -> {all_extracted[-1]['date']}")
-    print(f"CSV généré dans : {csv_path}")
-
-    # Mise à jour automatique du graphique HTML
+    # Mise à jour des pages HTML
     try:
         import plot_cours
-        import shutil
         records = plot_cours.load_data()
         plot_cours.generate_interactive_html(records)
         plot_cours.generate_matplotlib_plot(records)
-        shutil.copy("resultats_mushir/evolution_cours.html", "index.html")
-        shutil.copy("resultats_mushir/evolution_cours.html", "resultats_mushir/index.html")
-        print("✅ Graphique d'évolution HTML mis à jour !")
+        shutil.copy(OUTPUT_DIR / "evolution_cours.html", "index.html")
+        shutil.copy(OUTPUT_DIR / "evolution_cours.html", OUTPUT_DIR / "index.html")
+        print("✅ Graphique d'évolution HTML synchronisé (index.html mis à jour) !")
     except Exception as err:
-        print(f"⚠️ Erreur lors de la mise à jour du graphique : {err}")
+        print(f"⚠️ Erreur lors de la mise à jour HTML : {err}")
 
 if __name__ == "__main__":
     main()
