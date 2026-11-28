@@ -248,9 +248,12 @@ def main():
     # Mise à jour automatique du graphique HTML
     try:
         import plot_cours
+        import shutil
         records = plot_cours.load_data()
         plot_cours.generate_interactive_html(records)
         plot_cours.generate_matplotlib_plot(records)
+        shutil.copy("resultats_mushir/evolution_cours.html", "index.html")
+        shutil.copy("resultats_mushir/evolution_cours.html", "resultats_mushir/index.html")
         print("✅ Graphique d'évolution HTML mis à jour !")
     except Exception as err:
         print(f"⚠️ Erreur lors de la mise à jour du graphique : {err}")
