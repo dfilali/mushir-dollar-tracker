@@ -6,7 +6,7 @@ import time
 import unicodedata
 import urllib.request
 from bs4 import BeautifulSoup
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from pathlib import Path
 
 # ============================================================
@@ -172,7 +172,8 @@ def scrape_channel(channel, existing_seen=None):
             time_tag = div.find("time", class_="time")
             if not time_tag or not time_tag.get("datetime"):
                 continue
-            msg_dt = datetime.fromisoformat(time_tag["datetime"].replace("Z", "+00:00"))
+            # Décalage de +1 heure pour correspondre à l'heure locale
+            msg_dt = datetime.fromisoformat(time_tag["datetime"].replace("Z", "+00:00")) + timedelta(hours=1)
             msg_date = msg_dt.date()
 
             if msg_date < START_DATE:
