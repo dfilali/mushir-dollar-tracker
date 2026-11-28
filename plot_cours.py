@@ -290,11 +290,11 @@ def generate_interactive_html(data):
             <div class="filter-row">
                 <div class="preset-buttons">
                     <button class="btn-preset" data-days="7">7 Jours</button>
-                    <button class="btn-preset" data-days="30">1 Mois</button>
+                    <button class="btn-preset active" data-days="30">1 Mois</button>
                     <button class="btn-preset" data-days="90">3 Mois</button>
                     <button class="btn-preset" data-days="180">6 Mois</button>
                     <button class="btn-preset" data-days="365">1 An</button>
-                    <button class="btn-preset active" data-days="all">Tout l'historique</button>
+                    <button class="btn-preset" data-days="all">Tout l'historique</button>
                 </div>
 
                 <div class="custom-range">
@@ -408,7 +408,8 @@ def generate_interactive_html(data):
                             pointRadius: labels.length > 100 ? 2 : 4,
                             pointHoverRadius: 6,
                             tension: 0.15,
-                            spanGaps: true
+                            spanGaps: true,
+                            hidden: false
                         }},
                         {{
                             label: 'Dollar Chèque (دولار صك)',
@@ -419,7 +420,8 @@ def generate_interactive_html(data):
                             pointRadius: labels.length > 100 ? 2 : 4,
                             pointHoverRadius: 6,
                             tension: 0.15,
-                            spanGaps: true
+                            spanGaps: true,
+                            hidden: true
                         }},
                         {{
                             label: 'Virement Turquie (حوالة تركيا)',
@@ -430,7 +432,8 @@ def generate_interactive_html(data):
                             pointRadius: labels.length > 100 ? 2 : 4,
                             pointHoverRadius: 6,
                             tension: 0.15,
-                            spanGaps: true
+                            spanGaps: true,
+                            hidden: true
                         }}
                     ]
                 }},
@@ -544,8 +547,18 @@ def generate_interactive_html(data):
             applyFilter(minOverallDate, maxOverallDate);
         }});
 
-        // Initialisation avec toutes les données
-        renderChart(RAW_DATA);
+        // Initialisation par défaut : Période de 1 Mois et Dollar Cash sélectionné
+        const latestDtInit = new Date(RAW_DATA[RAW_DATA.length - 1].date);
+        const fromDtInit = new Date(latestDtInit);
+        fromDtInit.setDate(fromDtInit.getDate() - 30);
+        const defaultFromStr = fromDtInit.toISOString().split('T')[0];
+        const defaultToStr = RAW_DATA[RAW_DATA.length - 1].date;
+
+        const initialFrom = defaultFromStr < minOverallDate ? minOverallDate : defaultFromStr;
+        document.getElementById('date-from').value = initialFrom;
+        document.getElementById('date-to').value = defaultToStr;
+
+        applyFilter(initialFrom, defaultToStr);
     </script>
 </body>
 </html>
