@@ -2,8 +2,8 @@ name: Mise à jour automatique des cours & Déploiement
 
 on:
   schedule:
-    # Exécution automatique toutes les 6 heures (00:00, 06:00, 12:00, 18:00 UTC)
-    - cron: '0 */6 * * *'
+    # Exécution automatique toutes les heures (à chaque heure pile : 00:00, 01:00, 02:00, etc.)
+    - cron: '0 * * * *'
   workflow_dispatch: # Permet de lancer manuellement depuis l'interface GitHub
   push:
     branches:
