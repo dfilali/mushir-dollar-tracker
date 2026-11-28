@@ -1,0 +1,67 @@
+name: Mise à jour automatique des cours & Déploiement
+
+on:
+  schedule:
+    # Exécution automatique toutes les 6 heures (00:00, 06:00, 12:00, 18:00 UTC)
+    - cron: '0 */6 * * *'
+  workflow_dispatch: # Permet de lancer manuellement depuis l'interface GitHub
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'README.md'
+
+# Permissions pour commit sur le dépôt et déployer sur GitHub Pages
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  scrape-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Configurer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Installer les dépendances
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Exécuter le scraping et mettre à jour les données
+        run: |
+          python mushir_scrapper.py
+          cp resultats_mushir/evolution_cours.html resultats_mushir/index.html
+
+      - name: Enregistrer les nouvelles données sur GitHub
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add resultats_mushir/
+          git commit -m "Auto-update : actualisation des cours du dollar [skip ci]" || echo "Aucune modification à commiter"
+          git push
+
+      - name: Configurer GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Téléverser l'artefact GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: 'resultats_mushir'
+
+      - name: Déployer sur GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
